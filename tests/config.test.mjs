@@ -100,3 +100,29 @@ test('mergeConfig keeps custom handoff/progress paths inside noFullRead', () => 
   assert.ok(cfg.noFullRead.includes('notes/HANDOFF.md'));
   assert.ok(cfg.noFullRead.includes('notes/PROGRESS.md'));
 });
+
+test('loadProjectConfig resolves external shadow state via git remote when repo has no local ai-kit files', () => {
+  withTempDir((dir) => {
+    const projectDir = join(dir, 'vereda');
+    const stateRepo = join(dir, 'ai-kit-state');
+    const extDir = join(stateRepo, 'projects', 'vereda');
+    mkdirSync(projectDir, { recursive: true });
+    mkdirSync(join(extDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(extDir, '.ai-kit.json'),
+      JSON.stringify({ name: 'vereda', check: 'pnpm test', remotes: ['github.com/org/vereda'] })
+    );
+
+    const res = loadProjectConfig(projectDir, {
+      harness: 'agy',
+      stateRepo,
+      remoteUrl: 'git@github.com:org/vereda.git',
+    });
+    assert.equal(res.active, true);
+    assert.equal(res.mode, 'external');
+    assert.equal(res.reason, 'external');
+    assert.equal(res.stateDir, extDir);
+    assert.equal(res.stateRepo, stateRepo);
+    assert.equal(res.config.check, 'pnpm test');
+  });
+});

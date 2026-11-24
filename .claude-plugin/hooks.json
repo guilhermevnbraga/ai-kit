@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start.mjs\" --harness claude",
-            "timeout": 10
+            "timeout": 15
           }
         ]
       }

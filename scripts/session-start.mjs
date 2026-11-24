@@ -6,10 +6,11 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findProjectRoot, loadProjectConfig } from './lib/config.mjs';
 import { buildSessionSummary, formatHarnessOutput } from './lib/session-summary.mjs';
+import { loadUserConfig, syncStateRepo } from './lib/state.mjs';
 
 const kitRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -71,20 +72,61 @@ try {
     process.cwd();
 
   const projectRoot = findProjectRoot(candidateDir);
-  const { active, config } = loadProjectConfig(projectRoot, { harness });
+  let loaded = loadProjectConfig(projectRoot, { harness });
+  let syncWarning = '';
 
-  if (!active) {
+  if (!loaded.active && loaded.reason === 'not-opted-in') {
+    const userConfig = loadUserConfig();
+    if (userConfig.stateRepo && existsSync(userConfig.stateRepo)) {
+      if (userConfig.autoSync !== false) {
+        const syncRes = syncStateRepo(userConfig.stateRepo, {
+          timeoutMs: userConfig.syncTimeoutMs,
+        });
+        if (syncRes.warning) syncWarning = syncRes.warning;
+      }
+      loaded = loadProjectConfig(projectRoot, {
+        harness,
+        stateRepo: userConfig.stateRepo,
+      });
+    }
+  }
+
+  if (!loaded.active) {
     process.stdout.write(formatHarnessOutput(harness, ''));
     process.exit(0);
   }
 
-  const handoff = readText(projectRoot, config.handoff);
-  const progress = readText(projectRoot, config.progress);
+  const { config, mode, stateDir, stateRepo } = loaded;
+  const isExternal = mode === 'external';
+
+  const handoff = readText(stateDir, config.handoff);
+  const progress = readText(stateDir, config.progress);
   const gitLog = git(projectRoot, ['log', '--oneline', `-${config.gitLogCount ?? 6}`]);
   const gitStatus = git(projectRoot, ['status', '--short'])
     .split(/\r?\n/)
     .slice(0, 10)
     .join('\n');
+
+  // In external mode, inject project domain AGENTS.md only when the repo itself doesn't already have one (avoids duplicate tokens).
+  let projectAgents = '';
+  if (isExternal) {
+    const agentsRel = config.agentsDoc || 'AGENTS.md';
+    const hasLocalAgents =
+      existsSync(join(projectRoot, agentsRel)) ||
+      (harness === 'claude' && existsSync(join(projectRoot, 'CLAUDE.md')));
+    if (!hasLocalAgents) {
+      projectAgents = readText(stateDir, agentsRel);
+    }
+  }
+
+  let resolvedQuirksDoc = config.quirksDoc;
+  if (isExternal && config.quirksDoc) {
+    const extQuirks = resolve(stateDir, config.quirksDoc);
+    const localQuirks = resolve(projectRoot, config.quirksDoc);
+    if (existsSync(extQuirks) && !existsSync(localQuirks)) {
+      resolvedQuirksDoc = extQuirks;
+    }
+  }
 
   // Antigravity loads rules/AGENTS.md natively from the plugin; Claude Code receives it via additionalContext.
   const universalRules = harness === 'claude' ? readText(kitRoot, 'rules/AGENTS.md') : '';
@@ -92,10 +134,15 @@ try {
   const summary = buildSessionSummary({
     config,
     kitRoot,
+    stateDir: isExternal ? stateDir : null,
+    stateRepo: isExternal ? stateRepo : null,
+    resolvedQuirksDoc,
+    syncWarning: isExternal ? syncWarning : '',
     handoff,
     progress,
     gitLog,
     gitStatus,
+    projectAgents,
     universalRules,
   });
 

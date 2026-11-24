@@ -4,7 +4,7 @@
       {
         "type": "command",
         "command": "node ./scripts/session-start.mjs --harness agy",
-        "timeout": 10
+        "timeout": 15
       }
     ]
   }

@@ -77,17 +77,92 @@ test('session-start CLI injects for opted-in project on both harnesses and stays
 
     const plainAgy = execFileSync(process.execPath, [hookScript, '--harness', 'agy'], {
       input: JSON.stringify({ cwd: plain }),
+      env: { ...process.env, AI_KIT_STATE_DIR: '' },
       encoding: 'utf8',
     });
     assert.deepEqual(JSON.parse(plainAgy), {});
 
     const plainClaude = execFileSync(process.execPath, [hookScript, '--harness', 'claude'], {
       input: JSON.stringify({ cwd: plain }),
+      env: { ...process.env, AI_KIT_STATE_DIR: '' },
       encoding: 'utf8',
     });
     assert.equal(plainClaude, '');
   } finally {
     rmSync(optedIn, { recursive: true, force: true });
     rmSync(plain, { recursive: true, force: true });
+  }
+});
+
+test('session-start CLI auto-syncs external stateRepo, injects external AGENTS.md without duplicating local one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-kit-ext-cli-'));
+  try {
+    const git = (cwd, args) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+    // Bare state remote + two clones (pcA pushes update, pcB starts session and auto-syncs)
+    const bare = join(dir, 'state.git');
+    const stateA = join(dir, 'state-a');
+    const stateB = join(dir, 'state-b');
+    mkdirSync(bare, { recursive: true });
+    git(bare, ['init', '--bare', '-b', 'main']);
+
+    git(dir, ['clone', bare, stateA]);
+    git(stateA, ['config', 'user.email', 't@e.com']);
+    git(stateA, ['config', 'user.name', 'T']);
+    const veredaStateA = join(stateA, 'projects', 'vereda');
+    mkdirSync(join(veredaStateA, 'docs'), { recursive: true });
+    writeFileSync(
+      join(veredaStateA, '.ai-kit.json'),
+      JSON.stringify({ name: 'vereda', check: 'npm test', remotes: ['github.com/org/vereda'] })
+    );
+    writeFileSync(join(veredaStateA, 'AGENTS.md'), 'Regra de dominio Vereda\n');
+    writeFileSync(join(veredaStateA, 'docs', 'HANDOFF.md'), 'Handoff v1\n');
+    writeFileSync(join(veredaStateA, 'docs', 'PROGRESS.md'), '- [ ] Tarefa externa\n');
+    git(stateA, ['add', '.']);
+    git(stateA, ['commit', '-m', 'docs(vereda): v1']);
+    git(stateA, ['push', '-u', 'origin', 'main']);
+
+    // Clone on PC B before PC A pushes v2
+    git(dir, ['clone', bare, stateB]);
+    git(stateB, ['config', 'user.email', 't@e.com']);
+    git(stateB, ['config', 'user.name', 'T']);
+
+    // PC A pushes v2
+    writeFileSync(join(veredaStateA, 'docs', 'HANDOFF.md'), 'Handoff v2 atualizado no PC A\n');
+    git(stateA, ['add', '.']);
+    git(stateA, ['commit', '-m', 'docs(vereda): v2']);
+    git(stateA, ['push']);
+
+    // Target repo on PC B has zero ai-kit files, only git remote origin
+    const veredaRepo = join(dir, 'vereda-checkout');
+    mkdirSync(veredaRepo, { recursive: true });
+    git(veredaRepo, ['init', '-b', 'main']);
+    git(veredaRepo, ['remote', 'add', 'origin', 'https://github.com/org/vereda.git']);
+
+    // Run SessionStart on PC B — should auto-pull v2 and inject external AGENTS.md with zero sync warning
+    const agyOut = execFileSync(process.execPath, [hookScript, '--harness', 'agy'], {
+      input: JSON.stringify({ cwd: veredaRepo }),
+      env: { ...process.env, AI_KIT_STATE_DIR: stateB, AI_KIT_AUTO_SYNC: '1' },
+      encoding: 'utf8',
+    });
+    const msg = JSON.parse(agyOut).injectSteps[0].systemMessage.systemMessage;
+    assert.match(msg, /Handoff v2 atualizado no PC A/);
+    assert.match(msg, /1:- \[ \] Tarefa externa/);
+    assert.match(msg, /Regra de dominio Vereda/);
+    assert.match(msg, /state=.*projects[\\/]vereda/);
+    assert.doesNotMatch(msg, /Aviso sync:/);
+
+    // If project already has a local AGENTS.md, external AGENTS.md must NOT be duplicated
+    writeFileSync(join(veredaRepo, 'AGENTS.md'), 'Local AGENTS\n');
+    const agyOut2 = execFileSync(process.execPath, [hookScript, '--harness', 'agy'], {
+      input: JSON.stringify({ cwd: veredaRepo }),
+      env: { ...process.env, AI_KIT_STATE_DIR: stateB, AI_KIT_AUTO_SYNC: '0' },
+      encoding: 'utf8',
+    });
+    const msg2 = JSON.parse(agyOut2).injectSteps[0].systemMessage.systemMessage;
+    assert.doesNotMatch(msg2, /Regra de dominio Vereda/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

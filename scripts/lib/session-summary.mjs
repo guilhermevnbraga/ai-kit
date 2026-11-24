@@ -15,10 +15,15 @@ export function extractPendingItems(progressText, { maxLines = 30, maxChars = 15
 export function buildSessionSummary({
   config,
   kitRoot,
+  stateDir = null,
+  stateRepo = null,
+  resolvedQuirksDoc = null,
+  syncWarning = '',
   handoff = '',
   progress = '',
   gitLog = '',
   gitStatus = '',
+  projectAgents = '',
   universalRules = '',
 }) {
   const pending = extractPendingItems(progress, {
@@ -34,9 +39,15 @@ export function buildSessionSummary({
 
   const meta = [];
   if (kitRoot) meta.push(`kit=${kitRoot}`);
+  if (stateDir) meta.push(`state=${stateDir}`);
+  if (stateRepo) meta.push(`stateRepo=${stateRepo}`);
   if (config.check) meta.push(`check="${config.check}"`);
-  if (config.quirksDoc) meta.push(`quirks=${config.quirksDoc}`);
+  const quirksRef = resolvedQuirksDoc || config.quirksDoc;
+  if (quirksRef) meta.push(`quirks=${quirksRef}`);
   if (meta.length) parts.push(`Meta: ${meta.join(' | ')}`);
+  if (syncWarning && syncWarning.trim()) {
+    parts.push(`Aviso sync: ${syncWarning.trim()}`);
+  }
 
   parts.push(
     '',
@@ -52,6 +63,10 @@ export function buildSessionSummary({
 
   if (gitStatus && gitStatus.trim()) {
     parts.push('', 'status:', gitStatus.trim());
+  }
+
+  if (projectAgents && projectAgents.trim()) {
+    parts.push('', `--- ${config.agentsDoc || 'AGENTS.md'} (estado externo) ---`, projectAgents.trim());
   }
 
   if (universalRules && universalRules.trim()) {

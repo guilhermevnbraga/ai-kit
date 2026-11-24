@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { resolveExternalStateDir } from './state.mjs';
 
 export const DEFAULT_CONFIG = Object.freeze({
   version: 1,
@@ -8,7 +9,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   handoff: 'docs/HANDOFF.md',
   progress: 'docs/PROGRESS.md',
   archiveDir: 'docs/archive',
+  agentsDoc: 'AGENTS.md',
   quirksDoc: null,
+  remotes: [],
   noFullRead: ['docs/HANDOFF.md', 'docs/PROGRESS.md'],
   maxProgressLine: 190,
   maxHandoffKb: 6,
@@ -68,11 +71,24 @@ export function hasLegacyLocalSessionStart(projectRoot, harness) {
 
 /**
  * Loads effective ai-kit config for projectRoot.
- * Returns { active, reason, explicit, projectRoot, config }.
+ * Checks local projectRoot first; falls back to external stateRepo when configured.
+ * Returns { active, reason, explicit, mode, projectRoot, stateDir, stateRepo, config }.
  */
-export function loadProjectConfig(projectRoot, { harness = 'agy' } = {}) {
+export function loadProjectConfig(projectRoot, { harness = 'agy', stateRepo = null, remoteUrl } = {}) {
+  const inactive = (reason, extra = {}) => ({
+    active: false,
+    reason,
+    explicit: false,
+    mode: 'local',
+    projectRoot,
+    stateDir: projectRoot,
+    stateRepo: null,
+    config: { ...DEFAULT_CONFIG },
+    ...extra,
+  });
+
   if (!projectRoot || !existsSync(projectRoot)) {
-    return { active: false, reason: 'no-root', explicit: false, projectRoot, config: { ...DEFAULT_CONFIG } };
+    return inactive('no-root');
   }
 
   const configPath = join(projectRoot, '.ai-kit.json');
@@ -83,26 +99,100 @@ export function loadProjectConfig(projectRoot, { harness = 'agy' } = {}) {
     try {
       raw = JSON.parse(readFileSync(configPath, 'utf8'));
     } catch {
-      return { active: false, reason: 'invalid-config', explicit: true, projectRoot, config: { ...DEFAULT_CONFIG } };
+      return inactive('invalid-config', { explicit: true });
     }
     const config = mergeConfig(raw);
     if (config.enabled === false) {
-      return { active: false, reason: 'disabled', explicit: true, projectRoot, config };
+      return inactive('disabled', { explicit: true, config });
     }
-    return { active: true, reason: 'explicit', explicit: true, projectRoot, config };
+    return {
+      active: true,
+      reason: 'explicit',
+      explicit: true,
+      mode: 'local',
+      projectRoot,
+      stateDir: projectRoot,
+      stateRepo: null,
+      config,
+    };
   }
 
   // Convention opt-in: docs/HANDOFF.md exists, provided there isn't a legacy local SessionStart hook.
   const handoffPath = join(projectRoot, DEFAULT_CONFIG.handoff);
-  if (!existsSync(handoffPath)) {
-    return { active: false, reason: 'not-opted-in', explicit: false, projectRoot, config: { ...DEFAULT_CONFIG } };
+  if (existsSync(handoffPath)) {
+    if (hasLegacyLocalSessionStart(projectRoot, harness)) {
+      return inactive('legacy-local-hook');
+    }
+    return {
+      active: true,
+      reason: 'convention',
+      explicit: false,
+      mode: 'local',
+      projectRoot,
+      stateDir: projectRoot,
+      stateRepo: null,
+      config: { ...DEFAULT_CONFIG },
+    };
   }
 
-  if (hasLegacyLocalSessionStart(projectRoot, harness)) {
-    return { active: false, reason: 'legacy-local-hook', explicit: false, projectRoot, config: { ...DEFAULT_CONFIG } };
+  // External shadow-state opt-in: look up project inside external stateRepo.
+  if (stateRepo) {
+    const match = resolveExternalStateDir(projectRoot, stateRepo, { remoteUrl });
+    if (match) {
+      const extConfigPath = join(match.stateDir, '.ai-kit.json');
+      const extExplicit = existsSync(extConfigPath);
+      if (extExplicit) {
+        let raw = {};
+        try {
+          raw = JSON.parse(readFileSync(extConfigPath, 'utf8'));
+        } catch {
+          return inactive('invalid-config', {
+            explicit: true,
+            mode: 'external',
+            stateDir: match.stateDir,
+            stateRepo,
+          });
+        }
+        const config = mergeConfig(raw);
+        if (config.enabled === false) {
+          return inactive('disabled', {
+            explicit: true,
+            mode: 'external',
+            stateDir: match.stateDir,
+            stateRepo,
+            config,
+          });
+        }
+        return {
+          active: true,
+          reason: 'external',
+          explicit: true,
+          mode: 'external',
+          matchedBy: match.matchedBy,
+          projectRoot,
+          stateDir: match.stateDir,
+          stateRepo,
+          config,
+        };
+      }
+
+      if (existsSync(join(match.stateDir, DEFAULT_CONFIG.handoff))) {
+        return {
+          active: true,
+          reason: 'external',
+          explicit: false,
+          mode: 'external',
+          matchedBy: match.matchedBy,
+          projectRoot,
+          stateDir: match.stateDir,
+          stateRepo,
+          config: mergeConfig({ name: match.slug }),
+        };
+      }
+    }
   }
 
-  return { active: true, reason: 'convention', explicit: false, projectRoot, config: { ...DEFAULT_CONFIG } };
+  return inactive('not-opted-in');
 }
 
 export function mergeConfig(raw = {}) {

@@ -14,8 +14,8 @@ Siga em ordem sem pedir permissão entre etapas (exceto decisões de escopo ou a
 2. **[Implementação]** Siga a stack e convenções do `AGENTS.md`/`CLAUDE.md` do projeto. Extraia lógica pura para módulos testáveis. Evite mudanças fora do escopo pedido.
 3. **[Verificação local]** Adicione ou atualize testes unitários para lógica pura nova/alterada testando o **contrato** (nunca enfraqueça teste por bug real). Rode o comando `check` do projeto (`.ai-kit.json` / `AGENTS.md`) e exija sucesso.
 4. **[QA real]** Execute a validação em ambiente real/MCP descrita no `AGENTS.md`/`CLAUDE.md` do projeto (em lote e com segurança: dry-run antes de ações destrutivas/custosas; restaure o estado após testar). Registre honestamente o que não pôde ser validado.
-5. **[Docs]**
-   - `docs/PROGRESS.md`: adicione/atualize UMA linha (≤ 190 chars; `[x]` só para o que foi validado; senão `"NÃO validado: ..."`). Rode `node "<kit>/scripts/compact-progress.mjs" --max 190 docs/PROGRESS.md`.
-   - Atualize `README.md` / docs de domínio se algo visível ou estrutural mudou, e `docs/HANDOFF.md` se mudou o estado/próximo passo.
-6. **[Git]** `git add` apenas dos arquivos da entrega, commit em **uma linha em inglês** (Conventional Commits, **sem `Co-Authored-By`**), `git push`.
+5. **[Docs]** *(se `Meta:` informar `state=<stateDir>`, edite `PROGRESS.md`/`HANDOFF.md` sob `<stateDir>/`)*
+   - `PROGRESS.md`: adicione/atualize UMA linha (≤ 190 chars; `[x]` só para o que foi validado; senão `"NÃO validado: ..."`). Rode `node "<kit>/scripts/compact-progress.mjs" --max 190 <caminho-progress>`.
+   - Atualize `README.md` / docs de domínio se algo visível ou estrutural mudou, e `HANDOFF.md` se mudou o estado/próximo passo.
+6. **[Git]** `git add` apenas dos arquivos da entrega no repo do projeto, commit em **uma linha em inglês** (Conventional Commits, **sem `Co-Authored-By`**), `git push`. Se estiver em modo externo (`stateRepo=<dir>`), sincronize o estado separado via `node "<kit>/scripts/sync-state.mjs" --repo "<stateRepo>" --scope "<stateDir>" --commit "docs(<projeto>): update progress" --push`.
 7. **[Relatório]** Poucas linhas: o que foi entregue, resultado do `check` e do QA, o que ficou **NÃO validado**, e próxima recomendação (se houver).
