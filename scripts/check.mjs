@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Full verification suite for ai-kit:
- * 1. JS syntax check on all scripts and tests
- * 2. JSON validity on manifests, hooks and .ai-kit.json
- * 3. Node built-in unit tests (tests/*.test.mjs)
- * 4. Official plugin validators (agy plugin validate / claude plugin validate) when installed
- */
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -44,7 +37,6 @@ function run(cmd, args, { allowMissing = false } = {}) {
 
 const files = walk(root);
 
-// 1. JS syntax
 const jsFiles = files.filter((f) => /\.(m?js)$/.test(f));
 for (const f of jsFiles) {
   const r = run(process.execPath, ['--check', f]);
@@ -55,7 +47,6 @@ for (const f of jsFiles) {
 }
 console.log(`syntax: ${jsFiles.length} JS files checked`);
 
-// 2. JSON validity
 const jsonFiles = files.filter((f) => f.endsWith('.json'));
 for (const f of jsonFiles) {
   try {
@@ -67,7 +58,6 @@ for (const f of jsonFiles) {
 }
 console.log(`json: ${jsonFiles.length} JSON files valid`);
 
-// 3. Unit tests
 const testFiles = files.filter((f) => f.endsWith('.test.mjs'));
 const testRes = run(process.execPath, ['--test', ...testFiles]);
 if (!testRes.ok) {
@@ -81,7 +71,6 @@ if (!testRes.ok) {
   console.log(`tests: ${summaryLine || 'passed'}`);
 }
 
-// 4. Optional harness plugin validators
 for (const [label, cmd, args] of [
   ['agy-validate', 'agy', ['plugin', 'validate', '--strict', root]],
   ['claude-validate', 'claude', ['plugin', 'validate', '--strict', root]],

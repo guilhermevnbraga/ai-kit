@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Unified SessionStart hook for Antigravity (--harness agy) and Claude Code (--harness claude).
- * Reads hook JSON payload from stdin, locates the target project from cwd/workspacePaths,
- * and injects compact state only when the project opts into ai-kit.
- */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -107,7 +102,6 @@ try {
     .slice(0, 10)
     .join('\n');
 
-  // In external mode, inject project domain AGENTS.md only when the repo itself doesn't already have one (avoids duplicate tokens).
   let projectAgents = '';
   if (isExternal) {
     const agentsRel = config.agentsDoc || 'AGENTS.md';
@@ -128,7 +122,6 @@ try {
     }
   }
 
-  // Antigravity loads rules/AGENTS.md natively from the plugin; Claude Code receives it via additionalContext.
   const universalRules = harness === 'claude' ? readText(kitRoot, 'rules/AGENTS.md') : '';
 
   const summary = buildSessionSummary({
