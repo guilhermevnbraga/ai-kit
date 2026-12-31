@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Syncs (pulls) or commits+pushes the external ai-kit state repository.
- *
- * Usage:
- *   node scripts/sync-state.mjs [--repo <path>]
- *   node scripts/sync-state.mjs [--repo <path>] [--scope <dir>] --commit "docs(vereda): update handoff" [--push]
- */
 import { commitAndPushStateRepo, loadUserConfig, syncStateRepo } from './lib/state.mjs';
 
 function parseArgs(argv) {
